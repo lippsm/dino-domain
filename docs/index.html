@@ -327,7 +327,12 @@ $("bandBtn").onclick = toggleBand;
 const SKIP = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Eddy|Flo|Fred|Good News|Grandma|Grandpa|Jester|Junior|Kathy|Organ|Ralph|Reed|Rocko|Sandy|Shelley|Superstar|Trinoids|Whisper|Wobble|Zarvox)\b/;
 let voiceName = "";
 try { voiceName = localStorage.getItem("dinoVoice") || ""; } catch {}
-const voices = () => (window.speechSynthesis?.getVoices() || []).filter(v => v.lang.startsWith("en") && !SKIP.test(v.name));
+let known = [];                                            // phones sometimes hand back an empty list, so keep the last good one
+const voices = () => {
+  const now = (window.speechSynthesis?.getVoices() || []).filter(v => v.lang.startsWith("en") && !SKIP.test(v.name));
+  if (now.length) known = now;
+  return known;
+};
 function say(text) {
   if (!window.speechSynthesis) return;
   speechSynthesis.cancel();
@@ -339,7 +344,7 @@ function say(text) {
 let voiceTries = 0, voiceTimer;
 const ACCENTS = { US:"American", GB:"British", AU:"Australian", IE:"Irish", IN:"Indian", ZA:"South African" };
 function showVoices() {
-  const all = voices().sort((a,b) => a.name.localeCompare(b.name));
+  const all = [...voices()].sort((a,b) => a.name.localeCompare(b.name));
   if (!all.length) { $("voices").textContent = voiceTries < 20 ? "Looking for voices…" : "This device isn't sharing its voices. The game will use its usual one."; return; }
   $("voices").replaceChildren(...all.map(v => {
     const btn = document.createElement("button");
