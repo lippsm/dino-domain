@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dino Domain">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<title>Dino Domain</title>
+<meta name="claude:search" content="Dino Domain is a map conquest game with dinosaurs. Players take over neighboring countries on a continent, find countries by name, hear capitals, and collect singing dinos for a band.">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #12406b; color: #fff;
+    font-family: ui-rounded, "Arial Rounded MT Bold", -apple-system, sans-serif; }
+  canvas { display: block; touch-action: none; }
+  #game, #menu { position: fixed; inset: 0; }
+  #game { display: none; }
+  #map { width: 100%; height: 100%; }
+  .bar { position: fixed; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; padding: 0 12px; }
+  #top { top: calc(10px + env(safe-area-inset-top)); }
+  #bottom { bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .pill { background: rgba(8,28,50,.88); border-radius: 18px; padding: 10px 20px; font-size: 20px; text-align: center; }
+  #card { transition: opacity .25s; opacity: 0; }
+  #card.on { opacity: 1; }
+  #card small { display: block; opacity: .8; font-size: 16px; }
+  #back { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 12px; }
+  #zoom { position: fixed; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+  #zoom button { width: 56px; height: 56px; padding: 0; font-size: 32px; }
+  button { font: inherit; color: #fff; border: 0; border-radius: 16px; background: #2b7bbf; padding: 12px 18px; font-size: 20px; }
+  #menu { display: flex; flex-direction: column; align-items: center; overflow-y: auto; padding: 24px 14px; gap: 14px; }
+  h1 { font-size: 44px; color: #ffd54a; text-shadow: 0 4px 0 #0008; }
+  #levels { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 12px; justify-content: center; width: 100%; }
+  #levels button { min-height: 130px; background: #1e5f96; }
+  #levels canvas { width: 90px; height: 70px; margin: 0 auto 4px; pointer-events: none; }
+  #levels span { display: block; font-size: 17px; }
+  #singers { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  #singers button { min-width: 140px; min-height: 60px; font-size: 18px; padding: 8px 14px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  #singers canvas { width: 40px; height: 40px; background: #dbeafe; border-radius: 10px; }
+  #singers button[aria-pressed="false"] { background: #44586c; opacity: .65; }
+  #singers button[aria-pressed="false"] canvas { filter: grayscale(1); }
+  #singers button[aria-pressed="false"] span { text-decoration: line-through; }
+  #voices { display: none; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; max-width: 684px; flex-shrink: 0;
+    padding: 12px; border-radius: 18px; background: #0b2b4a; text-align: center; }
+  #voices button { min-height: 64px; font-size: 19px; line-height: 1.25; padding: 8px; }
+  #voices small { display: block; font-size: 14px; opacity: .8; }
+  #voices button[aria-pressed="true"] { background: #35b35a; }
+  #end { position: fixed; inset: 0; background: #000a; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 20px; }
+  #end h2 { font-size: 38px; color: #ffd54a; }
+  #end canvas { width: 180px; height: 140px; }
+</style>
+</head>
+<body>
+<div id="menu">
+  <h1>Dino Domain</h1>
+  <p>Pick a place to rule. Win it and its dino joins your band!</p>
+  <div id="levels"></div>
+  <button id="bandBtn">🎵 Play my band</button>
+  <div id="singers"></div>
+  <button id="voiceBtn">💬 Voice</button>
+  <div id="voices"></div>
+</div>
+<div id="game">
+  <canvas id="map"></canvas>
+  <div class="bar" id="top"><div class="pill" id="quest"></div></div>
+  <div class="bar" id="bottom"><div class="pill" id="card"></div></div>
+  <button id="back">◀ Back</button>
+  <div id="zoom"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button></div>
+</div>
+<div id="end"></div>
+<script>
+const C = __DATA__;
+
+// level: [continent, view box (west, east, south, north), dino kind, dino name, dino color]
+const LEVELS = [
+  ["South America", [-83,-33,-56,13], "trike", "Tango",  "#ff7a59"],
+  ["North America", [-135,-58,6,68],  "rex",   "Rocky",  "#8ed16f"],
+  ["Africa",        [-19,52,-36,38],  "bronto","Bongo",  "#ffb43a"],
+  ["Europe",        [-25,45,34,71],   "stego", "Stella", "#c58cf0"],
+  ["Asia",          [27,147,-11,56],  "ptero", "Piper",  "#5fd0d8"],
+  ["Oceania",       [112,180,-48,0],  "raptor","Ziggy",  "#ff8fc0"],
+  ["Solar System",  [-9,115,-24,26],  "astro", "Nova",   "#9fb4ff"],
+  ["Pangea",        __PANGEA_BOX__,    "spino", "Sunny",  "#f06a6a"],
+  ["USA",           [-126,-66,20,50],  "anky",  "Dusty",  "#b98a5e"],
+];
+const TEAMS = ["#d9d2b8", "#35b35a", "#e5533d", "#8a5bd6"];   // wild, you, red herd, purple herd
+
+const $ = id => document.getElementById(id);
+const RIVAL_MAX = 24;
+let won = [];
+try { won = JSON.parse(localStorage.getItem("dinoWon")) || []; } catch {}
+// a link ending in #unlock=012 gives back dinos earned at an old address
+const gift = location.hash.match(/^#unlock=([0-8]+)$/);
+if (gift) { won = [...new Set([...won, ...[...gift[1]].map(Number)])]; try { localStorage.setItem("dinoWon", JSON.stringify(won)); } catch {} }
+
+/* ---------- dinosaurs (drawn in a 100 x 80 box) ---------- */
+function drawDino(g, kind, color, open, marching) {
+  const oval = (x,y,rx,ry,c,rot=0) => { g.fillStyle=c; g.beginPath(); g.ellipse(x,y,rx,ry,rot,0,7); g.fill(); };
+  const tri = (c,...p) => { g.fillStyle=c; g.beginPath(); g.moveTo(p[0],p[1]); g.lineTo(p[2],p[3]); g.lineTo(p[4],p[5]); g.fill(); };
+  const dark = "#0004";
+  if (kind === "ptero") { tri(color, 42,42, 2,14, 30,56); tri(color, 52,42, 98,10, 66,56); }
+  tri(color, 32,44, 2,62, 36,62);                                  // tail
+  if (kind !== "ptero") for (const x of [34,56]) { g.fillStyle=color; g.fillRect(x,56,10,20); }
+  oval(46,52,24,17,color);
+  if (kind === "stego") for (let i=0;i<4;i++) tri("#ffe08a", 26+i*11,40, 32+i*11,20, 38+i*11,40);
+  let hx = 72, hy = 34;
+  if (kind === "anky") { oval(4,61,8,7,"#8a6240"); for (const [x,y] of [[30,42],[40,37],[51,37],[61,42]]) oval(x,y,5,5,"#ffe9b0"); }
+  if (kind === "spino") { oval(44,37,19,17,"#ffd54a"); for (const x of [32,40,48,56]) { g.strokeStyle="#d9822b"; g.lineWidth=2; g.beginPath(); g.moveTo(x,46); g.lineTo(x,24); g.stroke(); } oval(46,52,24,17,color); }
+  if (kind === "bronto") { hx=78; hy=16; g.strokeStyle=color; g.lineWidth=13; g.beginPath(); g.moveTo(62,48); g.lineTo(hx,hy); g.stroke(); }
+  if (kind === "trike")  { oval(hx-8,hy,11,20,"#ffd9a0"); tri("#fff8e6", hx,hy-10, hx+22,hy-24, hx+9,hy-8); tri("#fff8e6", hx+10,hy+2, hx+27,hy-6, hx+17,hy+5); }
+  if (kind === "ptero")  tri("#ffd54a", hx-6,hy-10, hx-30,hy-20, hx-8,hy+2);
+  if (kind === "raptor") tri("#ffd54a", hx-10,hy-10, hx-16,hy-28, hx+4,hy-13);
+  const rx = kind === "rex" ? 20 : 15;
+  oval(hx,hy,rx,13,color);
+  if (open) oval(hx+rx-6,hy+6,6,6*open,"#5a1f2b");                   // singing mouth
+  else { g.strokeStyle=dark; g.lineWidth=2; g.beginPath(); g.arc(hx+rx-9,hy+2,7,.3,2); g.stroke(); }
+  oval(hx+2,hy-4,4.5,4.5,"#fff"); oval(hx+3,hy-4,2.4,2.4,"#222");
+  if (kind === "rex") { g.fillStyle=dark; g.fillRect(64,52,11,4); }
+  if (kind === "astro") helmet(g);
+  if (!marching) instrument(g, kind, oval);
+}
+function helmet(g) {
+  g.fillStyle = "#cfe8ff33"; g.strokeStyle = "#fff"; g.lineWidth = 3; g.beginPath(); g.arc(74, 33, 21, 0, 7); g.fill(); g.stroke();
+}
+function instrument(g, kind, oval) {
+  const line = (c,w,...p) => { g.strokeStyle=c; g.lineWidth=w; g.lineCap="round"; g.beginPath(); g.moveTo(p[0],p[1]); g.lineTo(p[2],p[3]); g.stroke(); };
+  if (kind === "trike") {                                            // Tango: microphone
+    line("#cfd8e3",3, 93,46, 93,76); line("#cfd8e3",3, 86,77, 99,77); oval(92,43,6,7,"#222"); oval(90,41,2,2,"#aaa");
+  } else if (kind === "rex") {                                       // Rocky: guitar
+    line("#6b3f1d",5, 54,62, 88,46); oval(91,45,5,4,"#3b2210");
+    oval(45,66,11,10,"#e0452f"); oval(56,61,8,8,"#e0452f"); oval(50,64,4,4,"#3b2210"); line("#fff8",1, 42,69, 88,46);
+  } else if (kind === "bronto") {                                    // Bongo: drum
+    g.fillStyle="#c0392b"; g.fillRect(66,57,28,17); oval(80,74,14,5,"#c0392b"); oval(80,57,14,5,"#fff3d6");
+    line("#8a5a2b",3, 58,42, 74,56); line("#8a5a2b",3, 98,42, 86,56);
+  } else if (kind === "stego") {                                     // Stella: violin
+    oval(70,58,8,10,"#a5561f",-.9); oval(78,52,6,7,"#a5561f",-.9); line("#3b2210",3, 74,55, 92,43);
+    line("#fff3d6",2, 62,42, 90,72);
+  } else if (kind === "ptero") {                                     // Piper: flute
+    line("#d99a1c",6, 80,41, 97,58); for (const t of [.35,.6,.85]) oval(80+17*t, 41+17*t, 1.5,1.5,"#456");
+  } else if (kind === "astro") {                                     // Nova: keyboard
+    g.fillStyle="#2b2f45"; g.fillRect(52,58,46,18); g.fillStyle="#fff"; g.fillRect(55,63,40,11);
+    g.fillStyle="#222"; for (const x of [59,65,76,82,88]) g.fillRect(x,63,3,6);
+  } else if (kind === "spino") {                                     // Sunny: trumpet
+    line("#f2c230",5, 81,42, 95,42); g.fillStyle="#f2c230"; g.beginPath(); g.moveTo(91,42); g.lineTo(99,34); g.lineTo(99,50); g.fill();
+    for (const x of [84,88,92]) line("#f2c230",2, x,42, x,35);
+  } else if (kind === "anky") {                                      // Dusty: banjo
+    line("#6b3f1d",4, 56,61, 90,45); oval(92,44,4,3,"#3b2210"); oval(50,64,13,13,"#8a5a2b"); oval(50,64,10,10,"#fff3d6"); line("#555",1, 44,67, 90,45);
+  } else {                                                           // Ziggy: xylophone
+    ["#e5533d","#ffb43a","#ffe04a","#35b35a","#2b9bd6"].forEach((c,i) => { g.fillStyle=c; g.fillRect(61+i*7.5, 60+i, 6, 18-i*2); });
+    line("#8a5a2b",2, 66,48, 72,59); line("#8a5a2b",2, 94,48, 88,59); oval(72,60,3,3,"#fff"); oval(88,60,3,3,"#fff");
+  }
+}
+function dinoCanvas(lv, w, h, open=0) {
+  const c = document.createElement("canvas"); c.width = w*2; c.height = h*2;
+  const g = c.getContext("2d"); g.scale(w*2/100, h*2/80); drawDino(g, lv[2], lv[4], open);
+  return c;
+}
+
+/* ---------- sound ---------- */
+let ac;
+const audio = () => { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); return ac; };
+function note(freq, at, len, type="triangle", vol=.12) {
+  const o = ac.createOscillator(), v = ac.createGain();
+  o.type = type; o.frequency.value = freq;
+  v.gain.setValueAtTime(0, at); v.gain.linearRampToValueAtTime(vol, at+.03); v.gain.exponentialRampToValueAtTime(.001, at+len);
+  o.connect(v).connect(ac.destination); o.start(at); o.stop(at+len+.05);
+}
+function jingle(ns) { audio(); ns.forEach((f,i) => note(f, ac.currentTime+i*.09, .18)); }
+// The song: four bars (C, A minor, F, G) of 16 steps. Pitches are semitones from middle C.
+const STEP = .14, LOOP = 64;
+const CHORDS = [[0,4,7], [-3,0,4], [-7,-3,0], [-5,-1,2]];
+const VOWELS = { ah:[800,1200], oh:[450,800], oo:[325,700], ee:[300,2300] };
+const bars = f => CHORDS.flatMap((ch,bar) => f(ch,bar).map(([at,...rest]) => [bar*16+at, ...rest]));
+const TUNE = [                                          // [step, pitch, length] for each bar
+  [[0,7,2],[2,7,1],[3,4,3],[6,0,1],[7,4,1],[8,7,4],[12,9,2],[14,7,2]],
+  [[0,9,2],[2,9,1],[3,4,3],[6,0,1],[7,4,1],[8,9,4],[12,7,2],[14,4,2]],
+  [[0,5,2],[2,5,1],[3,9,3],[6,12,1],[7,9,1],[8,5,4],[12,4,2],[14,5,2]],
+  [[0,7,2],[2,11,1],[3,14,3],[6,11,2],[8,14,2],[10,12,2],[12,11,4]],
+];
+// one singer per dino, in the same order as LEVELS: [step, pitch, length, vowel]
+const PARTS = [
+  { vol:.34, n: bars((ch,i) => TUNE[i].map(x => [...x, "ah"])) },                                  // Tango: the tune
+  { vol:.30, inst:"guitar", n: bars(ch => [0,3,6,8,11,14].map((t,j) => [t, ch[0]-12+(j%3===2?7:0), 2])) },  // Rocky
+  { drums:true, n: bars(() => [0,4,6,8,12].map(t => [t,0,2])) },                             // Bongo: the drummer
+  { vol:.13, inst:"violin", n: bars(ch => [[0,ch[1]+12,8], [8,ch[2]+12,8]]) },                      // Stella
+  { vol:.16, inst:"flute", n: bars((ch,i) => i%2 ? [[10,ch[2]+12,1],[11,ch[1]+12,1],[12,ch[0]+24,3]] : [[4,ch[0]+24,2]]) }, // Piper
+  { vol:.28, inst:"xylophone", n: bars(ch => [2,6,10,14].map((t,j) => [t, ch[j%3]+12, 2])) },        // Ziggy
+  { vol:.13, inst:"keys", n: bars(ch => [0,2,4,6,8,10,12,14].map((t,j) => [t, ch[j%3] + (j>3 ? 24 : 12), 1])) },  // Nova
+  { vol:.11, inst:"trumpet", n: bars(ch => [[4,ch[0]+12,2], [6,ch[0]+12,2], [12,ch[2]+12,4]]) },  // Sunny
+  { vol:.16, inst:"banjo", n: bars(ch => [0,4,6,8,12,14].map((t,j) => [t, ch[[0,2,1,0,2,1][j]] + 12, 2])) },  // Dusty
+];
+
+let out, noise, dest = null, buses = [];
+const bus = i => { if (!buses[i]) { buses[i] = ac.createGain(); buses[i].gain.value = off.has(i) ? 0 : 1; buses[i].connect(mixer()); } return buses[i]; };
+function mixer() {                                       // one shared volume control, so nothing crackles
+  if (out && out.context === ac) return out;
+  out = ac.createDynamicsCompressor(); const master = ac.createGain(); master.gain.value = .8; out.connect(master).connect(ac.destination);
+  noise = ac.createBuffer(1, ac.sampleRate/4, ac.sampleRate);
+  const d = noise.getChannelData(0); for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1;
+  return out;
+}
+const env = (at, len, vol, attack) => {
+  const v = ac.createGain();
+  v.gain.setValueAtTime(0, at); v.gain.linearRampToValueAtTime(vol, at+attack);
+  v.gain.setValueAtTime(vol, at + Math.max(attack, len*.6)); v.gain.exponentialRampToValueAtTime(.001, at+len);
+  v.connect(dest || mixer()); return v;
+};
+function osc(type, freq, to, at, len, wobble=0) {
+  const o = ac.createOscillator(); o.type = type; o.frequency.value = freq; o.connect(to);
+  if (wobble) { const w = ac.createOscillator(), d = ac.createGain(); w.frequency.value = 5.5; d.gain.value = freq*wobble;
+    w.connect(d).connect(o.frequency); w.start(at); w.stop(at+len+.05); }
+  o.start(at); o.stop(at+len+.05);
+}
+const lowpass = (freq, to) => { const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = freq; f.connect(to); return f; };
+function play(inst, semi, at, len, vol) {
+  const f = 261.63 * 2**(semi/12);
+  if (inst === "guitar") {                               // bright pluck that quickly mellows
+    const lp = lowpass(3000, env(at, len, vol, .005));
+    lp.frequency.setValueAtTime(3000, at); lp.frequency.exponentialRampToValueAtTime(300, at+len);
+    osc("sawtooth", f, lp, at, len); osc("square", f*1.005, lp, at, len);
+  } else if (inst === "violin") osc("sawtooth", f, lowpass(2400, env(at, len, vol, .15)), at, len, .012);
+  else if (inst === "flute") { const v = env(at, len, vol, .05); osc("sine", f, v, at, len, .008); osc("triangle", f*2, lowpass(2000, v), at, len); }
+  else if (inst === "keys") { const lp = lowpass(3500, env(at, len*1.5, vol, .005)); osc("square", f, lp, at, len*1.5); }
+  else if (inst === "trumpet") { const lp = lowpass(900, env(at, len, vol, .04));
+    lp.frequency.setValueAtTime(900, at); lp.frequency.linearRampToValueAtTime(3200, at+.07); osc("sawtooth", f, lp, at, len, .006); }
+  else if (inst === "banjo") { const lp = lowpass(5000, env(at, len*.8, vol, .003)); osc("sawtooth", f, lp, at, len*.8); osc("square", f*2.01, lp, at, len*.8); }
+  else {                                                 // xylophone: a short wooden "tink"
+    osc("sine", f, env(at, .35, vol, .002), at, .35); osc("sine", f*4, env(at, .08, vol*.4, .002), at, .08);
+  }
+}
+// Tango sings: a buzzy tone shaped by two filters, which is what makes it say "ah"
+function sing(semi, at, len, vowel, vol) {
+  const f = 261.63 * 2**(semi/12), v = env(at, len, vol, .03);
+  const o = ac.createOscillator(), wob = ac.createOscillator(), depth = ac.createGain();
+  o.type = "sawtooth";
+  o.frequency.setValueAtTime(f*.94, at); o.frequency.exponentialRampToValueAtTime(f, at+.06);   // little scoop
+  wob.frequency.value = 5.5; depth.gain.value = f*.012; wob.connect(depth).connect(o.frequency);  // vibrato
+  VOWELS[vowel].forEach((freq,i) => {
+    const band = ac.createBiquadFilter(), g = ac.createGain();
+    band.type = "bandpass"; band.frequency.value = freq; band.Q.value = 6; g.gain.value = i ? 1.6 : 3;
+    o.connect(band).connect(g).connect(v);
+  });
+  const body = ac.createGain(); body.gain.value = .12; o.connect(body).connect(v);
+  [o,wob].forEach(x => { x.start(at); x.stop(at+len+.05); });
+}
+function drum(kind, at) {
+  if (kind === "kick") {
+    const o = ac.createOscillator();
+    o.frequency.setValueAtTime(150, at); o.frequency.exponentialRampToValueAtTime(45, at+.12);
+    o.connect(env(at, .18, .5, .005)); o.start(at); o.stop(at+.2); return;
+  }
+  const n = ac.createBufferSource(), hp = ac.createBiquadFilter();
+  n.buffer = noise; hp.type = "highpass"; hp.frequency.value = kind === "hat" ? 7000 : 1500;
+  n.connect(hp).connect(env(at, kind === "hat" ? .05 : .14, kind === "hat" ? .08 : .2, .002));
+  n.start(at); n.stop(at+.2);
+}
+function playStep(step, at, who) {
+  mixer();
+  const t = step % 16;
+  who.forEach(i => { const P = PARTS[i];
+    dest = bus(i);
+    if (P.drums) {
+      if (t === 0 || t === 6 || t === 8) drum("kick", at);
+      if (t === 4 || t === 12) drum("snare", at);
+      if (t % 2 === 0) drum("hat", at);
+      return;
+    }
+    P.n.forEach(([s, semi, len, vowel]) => { if (s !== step % LOOP) return;
+      P.inst ? play(P.inst, semi, at, len*STEP*.95, P.vol) : sing(semi, at, len*STEP*.95, vowel, P.vol); }); });
+  dest = null;                                           // game sounds go straight to the speakers
+}
+
+let band = null;
+const off = new Set();                                     // dinos switched off for now
+// the part of the dino drawing that holds its instrument: [left, top, width, height]
+const CROP = { trike:[84,35,17,45], rex:[33,39,65,39], bronto:[56,39,44,41], stego:[60,40,34,34], ptero:[76,37,25,25], raptor:[59,46,41,34], astro:[51,46,48,34], spino:[78,31,23,22], anky:[37,40,60,38] };
+function instrumentCanvas(kind) {
+  const c = document.createElement("canvas"); c.width = c.height = 88;
+  const g = c.getContext("2d"), [x,y,w,h] = CROP[kind], k = 84 / Math.max(w,h);
+  g.translate(44,44); g.scale(k,k); g.translate(-x-w/2, -y-h/2);
+  instrument(g, kind, (x,y,rx,ry,col,rot=0) => { g.fillStyle=col; g.beginPath(); g.ellipse(x,y,rx,ry,rot,0,7); g.fill(); });
+  return c;
+}
+function showSingers(who) {
+  $("singers").replaceChildren(...who.map(i => {
+    const b = document.createElement("button");
+    const name = document.createElement("span"); name.textContent = LEVELS[i][3];
+    b.append(instrumentCanvas(LEVELS[i][2]), name);
+    const paint = () => b.setAttribute("aria-pressed", !off.has(i));
+    b.style.borderBottom = "5px solid " + LEVELS[i][4];
+    b.onclick = () => { off.has(i) ? off.delete(i) : off.add(i); if (buses[i]) buses[i].gain.setTargetAtTime(off.has(i) ? 0 : 1, ac.currentTime, .015); paint(); };
+    paint();
+    return b;
+  }));
+}
+function toggleBand() {
+  if (band) return stopBand();
+  const who = won.length ? [...won].sort() : [0];
+  showSingers(who);
+  audio(); let step = 0; const t0 = ac.currentTime + .1;
+  band = setInterval(() => {
+    while (t0 + step*STEP < ac.currentTime + .25) { playStep(step, t0 + step*STEP, who); step++; }
+    // whoever is singing right now bounces and opens their mouth
+    const now = ((ac.currentTime - t0) / STEP + LOOP) % LOOP;
+    document.querySelectorAll("#levels button").forEach((b,i) => {
+      // up at the start of each note, down before the next; long notes bob more than once
+      const on = who.includes(i) && !off.has(i) && PARTS[i].n.some(([s,,len]) => { const d = now - s; return d >= 0 && d < len*.7 && d % 4 < 2; });
+      face(b, i, on);
+    });
+  }, 40);
+  $("bandBtn").textContent = "⏸ Stop the band";
+}
+function face(button, i, singing) {
+  if (button.singing === singing) return;
+  button.singing = singing;
+  button.style.transform = singing ? "translateY(-7px)" : "";
+  const c = button.querySelector("canvas"), g = c.getContext("2d");
+  g.clearRect(0,0,100,80); drawDino(g, LEVELS[i][2], LEVELS[i][4], singing ? 1 : 0);
+}
+function stopBand() {
+  clearInterval(band); band = null;
+  buses.forEach(b => b?.disconnect()); buses = [];          // silence notes already lined up
+  $("singers").replaceChildren();
+  $("bandBtn").textContent = "🎵 Play my band";
+  document.querySelectorAll("#levels button").forEach((b,i) => face(b, i, false));
+}
+$("bandBtn").onclick = toggleBand;
+
+// Read-aloud voices come from the device. Joke voices and the very robotic ones are left out.
+const SKIP = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Eddy|Flo|Fred|Good News|Grandma|Grandpa|Jester|Junior|Kathy|Organ|Ralph|Reed|Rocko|Sandy|Shelley|Superstar|Trinoids|Whisper|Wobble|Zarvox)\b/;
+let voiceName = "";
+try { voiceName = localStorage.getItem("dinoVoice") || ""; } catch {}
+const voices = () => (window.speechSynthesis?.getVoices() || []).filter(v => v.lang.startsWith("en") && !SKIP.test(v.name));
+function say(text) {
+  if (!window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = "en-US"; u.rate = .95;
+  const all = voices(), v = all.find(v => v.voiceURI === voiceName) || all.find(v => /premium|enhanced/i.test(v.name + v.voiceURI));
+  if (v) { u.voice = v; u.lang = v.lang; }
+  speechSynthesis.speak(u);
+}
+const ACCENTS = { US:"American", GB:"British", AU:"Australian", IE:"Irish", IN:"Indian", ZA:"South African" };
+function showVoices() {
+  const all = voices().sort((a,b) => a.name.localeCompare(b.name));
+  if (!all.length) { $("voices").textContent = "No other voices found on this device."; return; }
+  $("voices").replaceChildren(...all.map(v => {
+    const btn = document.createElement("button");
+    btn.textContent = v.name.replace(/\s*\(.*/, "");
+    const accent = document.createElement("small"); accent.textContent = ACCENTS[v.lang.slice(3)] || "English"; btn.append(accent);
+    btn.setAttribute("aria-pressed", v.voiceURI === voiceName);
+    btn.onclick = () => {
+      voiceName = v.voiceURI;
+      try { localStorage.setItem("dinoVoice", voiceName); } catch {}
+      showVoices(); say("Can you find Peru?");
+    };
+    return btn;
+  }));
+}
+$("voiceBtn").onclick = () => {
+  const open = $("voices").style.display !== "grid";
+  $("voices").style.display = open ? "grid" : "none";
+  if (open) showVoices();
+};
+window.speechSynthesis?.addEventListener?.("voiceschanged", () => { if ($("voices").style.display === "grid") showVoices(); });
+
+/* ---------- menu ---------- */
+function showMenu() {
+  S = null;
+  $("game").style.display = "none"; $("end").style.display = "none"; $("menu").style.display = "flex";
+  $("levels").replaceChildren(...LEVELS.map((lv,i) => {
+    const b = document.createElement("button");
+    const d = dinoCanvas(lv, 90, 70);
+    if (!won.includes(i)) d.style.filter = "grayscale(1) opacity(.55)";
+    const name = document.createElement("span"); name.textContent = lv[0];
+    const sub = document.createElement("span"); sub.textContent = won.includes(i) ? "⭐ " + lv[3] : "🔒 " + lv[3];
+    b.append(d, name, sub); b.onclick = () => start(i);
+    return b;
+  }));
+}
+
+/* ---------- the game ---------- */
+const cv = $("map"), g = cv.getContext("2d");
+let S = null, view = null;
+const cam = { z:1, x:0, y:0 };          // zoom level and how far the map is slid
+const flag = c => c.iso ? [...c.iso].map(ch => String.fromCodePoint(127397 + ch.charCodeAt(0))).join("") : "";
+const rand = a => a[Math.floor(Math.random()*a.length)];
+
+function start(i) {
+  stopBand(); audio();
+  Object.assign(cam, { z:1, x:0, y:0 }); fingers.clear();
+  const lv = LEVELS[i];
+  const ids = Object.keys(C).filter(k => C[k].cont === lv[0] && C[k].play);
+  const st = {};
+  ids.forEach(k => st[k] = { team:0, n: 2 + Math.floor(Math.random()*4) });
+  // start the three herds as far apart as possible
+  const far = (from) => ids.reduce((best,k) => {
+    const d = id => Math.min(...from.map(f => Math.hypot(C[id].at[0]-C[f].at[0], C[id].at[1]-C[f].at[1])));
+    return d(k) > d(best) ? k : best; }, ids[0]);
+  const me = rand(ids), foes = [far([me])];
+  foes.push(far([me, foes[0]]));
+  st[me] = { team:1, n:12 };
+  foes.forEach((k,j) => st[k] = { team:j+2, n:7 });
+  S = { i, lv, ids, st, moves:[], sel:null, drag:null, quest:null, t:0, grow:0, think:-6, nextQuest:4, cardT:0, over:false, asked:new Set(),
+        goal: Math.ceil(ids.length * .65) };
+  $("menu").style.display = "none"; $("game").style.display = "block";
+  fit();
+  S.space = lv[0] === "Solar System";
+  fit();
+  card(`You start ${S.space ? "on" : "in"} ${flag(C[me])} ${C[me].name}`, S.space ? "Tap one joined to yours by a line!" : "Tap a neighbor to take it over!");
+}
+$("back").onclick = showMenu;
+
+const mapOf = place => place === "Solar System" || place === "Pangea" || place === "USA" ? place : "today";
+function fit() {
+  const d = window.devicePixelRatio || 1, W = innerWidth, H = innerHeight;
+  cv.width = W*d; cv.height = H*d; g.setTransform(d,0,0,d,0,0);
+  if (!S) return;
+  const [w,e,s,n] = S.lv[1], k = S.lv[0] === "Pangea" ? 1 : Math.max(.5, Math.cos((s+n)/2 * Math.PI/180));
+  const top = 66, bot = 90, sc = Math.min((W-16)/((e-w)*k), (H-top-bot)/(n-s));
+  const ox = (W - (e-w)*k*sc)/2, oy = top + (H-top-bot - (n-s)*sc)/2;
+  view = { W, H, sc, p: ([x,y]) => [
+    (ox + (x-w)*k*sc - W/2) * cam.z + W/2 + cam.x,
+    (oy + (n-y)*sc - H/2) * cam.z + H/2 + cam.y] };
+  view.paths = Object.entries(C).filter(([,c]) => mapOf(c.cont) === mapOf(S.lv[0])).map(([id,c]) => {
+    const path = new Path2D();
+    c.rings.forEach(r => { r.forEach((pt,j) => { const [x,y] = view.p(pt); j ? path.lineTo(x,y) : path.moveTo(x,y); }); path.closePath(); });
+    return [id, path];
+  });
+  // nudge the herd badges apart so small countries stay tappable
+  view.r = Math.max(11, Math.min(20, W/55));
+  view.at = {};
+  S.ids.forEach(id => view.at[id] = view.p(C[id].at));
+  for (let it=0; it<60; it++)
+    for (const a of S.ids) for (const b of S.ids) {
+      if (a >= b) continue;
+      const p = view.at[a], q = view.at[b], dx = q[0]-p[0], dy = q[1]-p[1], d2 = Math.hypot(dx,dy) || .01;
+      const push = (view.r*1.9 - d2)/2;
+      if (push > 0) { p[0]-=dx/d2*push; p[1]-=dy/d2*push; q[0]+=dx/d2*push; q[1]+=dy/d2*push; }
+    }
+}
+addEventListener("resize", fit);
+
+// zoom so that the map point under (fx, fy) ends up under (tx, ty)
+function zoomTo(z, fx=innerWidth/2, fy=innerHeight/2, tx=fx, ty=fy) {
+  z = Math.max(1, Math.min(6, z));
+  const k = z / cam.z, W = innerWidth, H = innerHeight;
+  const clamp = (v, max) => Math.max(-max, Math.min(max, v));
+  cam.x = clamp(tx - W/2 - (fx - W/2 - cam.x) * k, (z-1)*W/2);
+  cam.y = clamp(ty - H/2 - (fy - H/2 - cam.y) * k, (z-1)*H/2);
+  cam.z = z; fit();
+}
+$("zoomIn").onclick = () => zoomTo(cam.z * 1.6);
+$("zoomOut").onclick = () => zoomTo(cam.z / 1.6);
+cv.addEventListener("wheel", e => { e.preventDefault(); zoomTo(cam.z * Math.exp(-e.deltaY/300), e.clientX, e.clientY); }, { passive:false });
+document.addEventListener("gesturestart", e => e.preventDefault());   // stop Safari zooming the whole page
+
+function card(title, sub="") {
+  const el = $("card"); el.textContent = title;
+  if (sub) { const s = document.createElement("small"); s.textContent = sub; el.append(s); }
+  el.classList.add("on"); S.cardT = S.t + 4;
+}
+
+function send(from, to, team) {
+  const a = S.st[from], n = Math.floor(a.n * (team === 1 ? .7 : .6));
+  if (a.team !== team || n < 1) return false;
+  a.n -= n; S.moves.push({ from, to, team, n, p:0 });
+  return true;
+}
+// tap a neighbor: every herd of yours next to it charges in
+function charge(to) {
+  const from = S.ids.filter(k => S.st[k].team === 1 && C[k].near.includes(to));
+  if (!from.length) return false;
+  if (from.filter(k => send(k, to, 1)).length) jingle([330,440]);
+  else card("Your dinos are still hatching…", "Wait a moment, then try again.");
+  return true;
+}
+
+function arrive(m) {
+  const d = S.st[m.to];
+  if (d.team === m.team) { d.n = m.team === 1 ? d.n + m.n : Math.min(RIVAL_MAX, d.n + m.n); return; }
+  if (m.n <= d.n) { d.n -= m.n; return; }
+  const was = d.team; d.team = m.team; d.n = m.team === 1 ? m.n - d.n : Math.min(RIVAL_MAX, m.n - d.n);
+  const c = C[m.to];
+  if (m.team === 1) {
+    jingle([523,659,784]);
+    card(`${flag(c)} ${c.name}`, c.fact || (c.cap ? "Capital: " + c.cap : ""));
+    say(c.fact ? `${c.name}. ${c.fact}` : c.cap ? `${c.name}. Capital, ${c.cap}.` : c.name);
+    if (S.quest && S.quest.id === m.to) S.quest = null;
+  } else if (was === 1) jingle([300,220]);
+}
+
+function rivals() {
+  for (const team of [2,3]) {
+    const mine = S.ids.filter(k => S.st[k].team === team);
+    const opts = [];
+    mine.forEach(a => C[a].near.forEach(b => {
+      if (S.st[b] && S.st[b].team !== team && S.st[a].n*.6 > S.st[b].n + 1) opts.push([a,b]);
+    }));
+    if (opts.length) send(...rand(opts), team);
+    else if (mine.length > 1) {           // gather toward the border
+      const a = rand(mine), b = rand(C[a].near.filter(k => mine.includes(k)));
+      if (b) send(a, b, team);
+    }
+  }
+}
+
+function update(dt) {
+  S.t += dt; S.grow += dt; S.think += dt;
+  if (S.grow > 1.4) {
+    S.grow = 0; S.ticks = (S.ticks||0) + 1;
+    S.ids.forEach(k => { const s = S.st[k]; if (s.team && s.n < (s.team === 1 ? 30 : RIVAL_MAX) && (s.team === 1 || S.ticks % 3)) s.n++; });
+  }
+  if (S.think > 3.5) { S.think = 0; rivals(); }
+  S.moves.forEach(m => m.p += dt / .9);
+  const done = S.moves.filter(m => m.p >= 1);
+  S.moves = S.moves.filter(m => m.p < 1);
+  done.forEach(arrive);
+
+  if (!S.quest && S.t > S.nextQuest) {
+    const open = S.ids.filter(k => S.st[k].team !== 1 && !S.asked.has(k));
+    if (open.length) { S.quest = { id: rand(open), since: S.t }; S.asked.add(S.quest.id); say("Can you find " + C[S.quest.id].name + "?"); }
+  }
+  if (S.t > S.cardT) $("card").classList.remove("on");
+
+  const mine = S.ids.filter(k => S.st[k].team === 1).length;
+  const rivalsLeft = [2,3].filter(t => S.ids.some(k => S.st[k].team === t) || S.moves.some(m => m.team === t)).length;
+  $("quest").textContent = (S.quest ? `🔎 Find ${C[S.quest.id].name}!   ` : "") + `🦖 ${mine} of ${S.goal}   ⚔️ ${rivalsLeft} rival${rivalsLeft === 1 ? "" : "s"} left`;
+  if (mine >= S.goal && !rivalsLeft) finish(true);
+  else if (!mine && !S.moves.some(m => m.team === 1)) finish(false);
+}
+
+function finish(win) {
+  S.over = true;
+  const [place,,,dino] = S.lv, i = S.i, cont = S.space || place === "USA" ? "the " + place : place;
+  if (win && !won.includes(i)) { won.push(i); try { localStorage.setItem("dinoWon", JSON.stringify(won)); } catch {} }
+  const h = document.createElement("h2"); h.textContent = win ? `You rule ${cont}!` : "The other herds won this time";
+  const p = document.createElement("p"); p.textContent = win ? `${dino} joined your band!` : "Try again. Tap early and often!";
+  const b = document.createElement("button"); b.textContent = win ? "Hear my band" : "Try again";
+  b.onclick = () => { if (win) { showMenu(); toggleBand(); } else { $("end").style.display = "none"; start(i); } };
+  $("end").replaceChildren(h, dinoCanvas(S.lv, 180, 140, win ? 1 : 0), p, b);
+  $("end").style.display = "flex";
+  jingle(win ? [523,659,784,1047,784,1047] : [392,330,262]);
+  say(win ? `You rule ${cont}!` : "Try again!");
+}
+
+function drawSpace(W, H, hint) {
+  g.fillStyle = "#0b0f2a"; g.fillRect(0,0,W,H);
+  g.fillStyle = "#ffffffaa"; for (let i=0;i<140;i++) g.fillRect((i*197.3)%W, (i*89.7 + i*i*13.1)%H, i%7 ? 1.5 : 3, i%7 ? 1.5 : 3);
+  const mid = id => view.p(C[id].mid);
+  g.strokeStyle = "#ffffff40"; g.lineWidth = 2; g.setLineDash([6,8]);
+  for (const a of S.ids) for (const b of C[a].near) if (a < b) { g.beginPath(); g.moveTo(...mid(a)); g.lineTo(...mid(b)); g.stroke(); }
+  g.setLineDash([]);
+  const oval = (x,y,rx,ry,c) => { g.fillStyle=c; g.beginPath(); g.ellipse(x,y,rx,ry,0,0,7); g.fill(); };
+  for (const [id,path] of view.paths) {
+    const c = C[id], [x,y] = mid(id), r = view.p([c.mid[0] + c.r, c.mid[1]])[0] - x, s = S.st[id];
+    g.fillStyle = c.color; g.fill(path);
+    g.save(); g.clip(path);
+    if (id === "jupiter") { for (const [dy,col] of [[-.55,"#a86f4c"],[-.15,"#f0d5b5"],[.3,"#a86f4c"],[.7,"#f0d5b5"]]) { g.fillStyle=col; g.fillRect(x-r, y+dy*r, 2*r, r*.2); } oval(x+r*.35, y+r*.4, r*.25, r*.15, "#b8432f"); }
+    if (id === "earth") { oval(x-r*.3,y-r*.2,r*.45,r*.35,"#3fa45a"); oval(x+r*.4,y+r*.35,r*.35,r*.3,"#3fa45a"); oval(x,y-r*.95,r*.6,r*.25,"#fff"); }
+    if (id === "mars") oval(x, y-r*.9, r*.45, r*.22, "#fff");
+    if (["moon","mercury","ceres","ganymede"].includes(id)) for (const [dx,dy,k] of [[-.4,-.2,.22],[.3,.3,.3],[.25,-.45,.15]]) oval(x+dx*r, y+dy*r, k*r, k*r, "#0002");
+    if (id === "io") for (const [dx,dy] of [[-.4,-.3],[.35,.1],[-.1,.45]]) oval(x+dx*r, y+dy*r, r*.18, r*.18, "#c0502a");
+    if (id === "europa") { g.strokeStyle="#a9785a"; g.lineWidth=1.5; g.beginPath(); g.moveTo(x-r,y-r*.3); g.lineTo(x+r,y+r*.2); g.moveTo(x-r*.5,y+r); g.lineTo(x+r*.4,y-r); g.stroke(); }
+    if (id === "neptune") oval(x-r*.3, y, r*.28, r*.18, "#2b3f9e");
+    if (id === "pluto") oval(x+r*.1, y+r*.1, r*.45, r*.45, "#f3e6d6");
+    g.restore();
+    g.strokeStyle = id === "saturn" ? "#cbb78a" : "#d7f6f8"; g.lineWidth = r*.16; g.beginPath();
+    if (id === "saturn") { g.ellipse(x, y, r*1.75, r*.45, -.25, 0, 7); g.stroke(); }
+    if (id === "uranus") { g.lineWidth = r*.06; g.ellipse(x, y, r*.3, r*1.45, .2, 0, 7); g.stroke(); }
+    if (s && s.team) { g.strokeStyle = TEAMS[s.team]; g.lineWidth = 6; g.beginPath(); g.arc(x, y, r+5, 0, 7); g.stroke(); }
+    if (hint && S.quest.id === id) { g.fillStyle = `rgba(255,230,60,${.4+.4*Math.sin(S.t*6)})`; g.beginPath(); g.arc(x, y, r+12, 0, 7); g.fill(); }
+  }
+  const from = S.drag?.from || S.sel;
+  if (from) {
+    g.strokeStyle = "#fff"; g.lineWidth = 3; g.stroke(view.paths.find(p => p[0] === from)[1]);
+    if (S.drag?.from && S.drag.to) { g.setLineDash([8,7]); g.beginPath(); g.moveTo(...view.at[from]); g.lineTo(...S.drag.to); g.stroke(); g.setLineDash([]); }
+  }
+}
+function drawEarth(W, H, hint) {
+  g.fillStyle = "#12406b"; g.fillRect(0,0,W,H);
+  g.lineJoin = "round";
+  for (const [id,path] of view.paths) {
+    const s = S.st[id];
+    g.fillStyle = s ? TEAMS[s.team] : "#5b7186"; g.fill(path);
+    if (hint && S.quest.id === id) { g.fillStyle = `rgba(255,230,60,${.5+.5*Math.sin(S.t*6)})`; g.fill(path); }
+    g.strokeStyle = "#0b2b4a"; g.lineWidth = 1.2; g.stroke(path);
+  }
+  const from = S.drag?.from || S.sel;
+  if (from) {
+    g.strokeStyle = "#fff"; g.lineWidth = 3; g.stroke(view.paths.find(p => p[0] === from)[1]);
+    if (S.drag?.from && S.drag.to) { g.setLineDash([8,7]); g.beginPath(); g.moveTo(...view.at[from]); g.lineTo(...S.drag.to); g.stroke(); g.setLineDash([]); }
+  }
+}
+function draw() {
+  const { W, H, r } = view;
+  const hint = S.quest && S.t - S.quest.since > 12;
+  (S.space ? drawSpace : drawEarth)(W, H, hint);
+  g.textAlign = "center"; g.textBaseline = "middle";
+  for (const id of S.ids) {
+    const s = S.st[id], [x,y] = view.at[id];
+    g.beginPath(); g.arc(x,y,r,0,7); g.fillStyle = s.team ? TEAMS[s.team] : "#fffaf0"; g.fill();
+    g.lineWidth = 2; g.strokeStyle = s.team ? "#fff" : "#8a8268"; g.stroke();
+    g.fillStyle = s.team ? "#fff" : "#333"; g.font = `bold ${r}px ui-rounded, sans-serif`; g.fillText(s.n, x, y+1);
+  }
+  // names appear once a country is yours, so "Find it" stays a real puzzle
+  g.font = "bold 13px ui-rounded, sans-serif"; g.lineWidth = 3; g.strokeStyle = "#000a"; g.fillStyle = "#fff";
+  for (const id of S.ids) if (S.st[id].team === 1) {
+    const [x,y] = view.at[id]; g.strokeText(C[id].name, x, y+r+9); g.fillText(C[id].name, x, y+r+9);
+  }
+  for (const m of S.moves) {
+    const a = view.at[m.from], b = view.at[m.to], x = a[0]+(b[0]-a[0])*m.p, y = a[1]+(b[1]-a[1])*m.p;
+    g.save(); g.translate(x, y - Math.abs(Math.sin(m.p*12))*6);
+    if (b[0] < a[0]) g.scale(-1,1);
+    g.scale(r/34, r/34); g.translate(-50,-45);
+    drawDino(g, m.team === 1 ? "trike" : m.team === 2 ? "rex" : "stego", TEAMS[m.team], 0, true);
+    if (S.space) helmet(g);
+    g.restore();
+  }
+}
+
+/* ---------- touch ---------- */
+function hit(x,y) {
+  let best = null, d = view.r + 8;
+  for (const id of S.ids) { const [a,b] = view.at[id], e = Math.hypot(a-x,b-y); if (e < d) { d = e; best = id; } }
+  if (best) return best;
+  const t = g.getTransform();
+  const found = view.paths.find(([id,p]) => S.st[id] && g.isPointInPath(p, x*t.a, y*t.d));
+  return found ? found[0] : null;
+}
+// one finger: tap, send dinos (from your country) or slide the map. Two fingers: pinch to zoom.
+const fingers = new Map();
+let gesture = null;                                        // "pan" or "pinch": not a tap
+const spread = () => { const [a,b] = [...fingers.values()];
+  return { x:(a[0]+b[0])/2, y:(a[1]+b[1])/2, d: Math.hypot(a[0]-b[0], a[1]-b[1]) || 1 }; };
+
+cv.addEventListener("pointerdown", e => {
+  if (!S || S.over) return;
+  audio();
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  if (!fingers.size) gesture = null;
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size > 1) { gesture = "pinch"; S.drag = null; return; }
+  const id = hit(e.clientX, e.clientY);
+  S.drag = { from: id && S.st[id].team === 1 ? id : null, x:e.clientX, y:e.clientY, to:null };
+});
+cv.addEventListener("pointermove", e => {
+  if (!S || !fingers.has(e.pointerId)) return;
+  const old = fingers.get(e.pointerId), before = fingers.size === 2 ? spread() : null;
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (before) { const now = spread(); zoomTo(cam.z * now.d / before.d, before.x, before.y, now.x, now.y); return; }
+  const drag = S.drag;
+  if (!drag || fingers.size > 1) return;
+  const moved = Math.hypot(e.clientX-drag.x, e.clientY-drag.y) > 12;
+  if (drag.from) { if (moved) drag.to = [e.clientX, e.clientY]; }
+  else if (gesture === "pan") zoomTo(cam.z, old[0], old[1], e.clientX, e.clientY);
+  else if (moved && cam.z > 1) { gesture = "pan"; zoomTo(cam.z, drag.x, drag.y, e.clientX, e.clientY); }
+});
+cv.addEventListener("pointercancel", e => { fingers.delete(e.pointerId); if (S) S.drag = null; });
+cv.addEventListener("pointerup", e => {
+  if (!fingers.delete(e.pointerId) || !S || S.over) return;
+  const drag = S.drag; S.drag = null;
+  if (gesture) return;
+  const id = hit(e.clientX, e.clientY);
+  if (!id) { S.sel = null; return; }
+  if (drag && drag.from && drag.to) {                      // drag: move dinos to a neighbor
+    if (C[drag.from].near.includes(id) && send(drag.from, id, 1)) jingle([330,440]);
+    S.sel = null; return;
+  }
+  if (S.quest && S.quest.id === id) {                      // found it: bonus dinos
+    const mine = S.ids.filter(k => S.st[k].team === 1);
+    mine.forEach(k => S.st[k].n += 3);
+    jingle([659,784,988,1319]); say(`You found ${C[id].name}!`);
+    card(`⭐ You found ${flag(C[id])} ${C[id].name}!`, "Every herd gets 3 more dinos.");
+    S.quest = null; S.nextQuest = S.t + 8; return;
+  }
+  if (S.sel && S.sel !== id && C[S.sel].near.includes(id)) { send(S.sel, id, 1); jingle([330,440]); S.sel = null; return; }
+  if (S.st[id].team === 1) { S.sel = S.sel === id ? null : id; return; }
+  S.sel = null;
+  if (!charge(id)) card("Too far away", S.space ? "Pick one joined to yours by a line." : "Pick a country that touches yours.");
+});
+
+let last = 0;
+function loop(now) {
+  const dt = Math.min(.05, (now - last)/1000); last = now;
+  if (S && !S.over) { update(dt); if (S) draw(); }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+showMenu();
+</script>
+</body>
+</html>
