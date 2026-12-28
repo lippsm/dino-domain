@@ -89,9 +89,6 @@ const $ = id => document.getElementById(id);
 const RIVAL_MAX = 24;
 let won = [];
 try { won = JSON.parse(localStorage.getItem("dinoWon")) || []; } catch {}
-// a link ending in #unlock=012 gives back dinos earned at an old address
-const gift = location.hash.match(/^#unlock=([0-8]+)$/);
-if (gift) { won = [...new Set([...won, ...[...gift[1]].map(Number)])]; try { localStorage.setItem("dinoWon", JSON.stringify(won)); } catch {} }
 
 /* ---------- dinosaurs (drawn in a 100 x 80 box) ---------- */
 function drawDino(g, kind, color, open, marching) {
