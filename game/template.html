@@ -336,10 +336,11 @@ function say(text) {
   if (v) { u.voice = v; u.lang = v.lang; }
   speechSynthesis.speak(u);
 }
+let voiceTries = 0, voiceTimer;
 const ACCENTS = { US:"American", GB:"British", AU:"Australian", IE:"Irish", IN:"Indian", ZA:"South African" };
 function showVoices() {
   const all = voices().sort((a,b) => a.name.localeCompare(b.name));
-  if (!all.length) { $("voices").textContent = "No other voices found on this device."; return; }
+  if (!all.length) { $("voices").textContent = voiceTries < 20 ? "Looking for voices…" : "This device isn't sharing its voices. The game will use its usual one."; return; }
   $("voices").replaceChildren(...all.map(v => {
     const btn = document.createElement("button");
     btn.textContent = v.name.replace(/\s*\(.*/, "");
@@ -356,7 +357,14 @@ function showVoices() {
 $("voiceBtn").onclick = () => {
   const open = $("voices").style.display !== "grid";
   $("voices").style.display = open ? "grid" : "none";
-  if (open) showVoices();
+  clearInterval(voiceTimer);
+  if (!open) return;
+  say("Pick a voice.");                                   // iPhones often list voices only after speaking once
+  voiceTries = 0; showVoices();
+  voiceTimer = setInterval(() => {                        // and they can take a few seconds to do it
+    voiceTries++;
+    if (voices().length || voiceTries >= 20) { clearInterval(voiceTimer); showVoices(); }
+  }, 300);
 };
 window.speechSynthesis?.addEventListener?.("voiceschanged", () => { if ($("voices").style.display === "grid") showVoices(); });
 
