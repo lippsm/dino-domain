@@ -344,7 +344,14 @@ function say(text) {
 let voiceTries = 0, voiceTimer;
 const ACCENTS = { US:"American", GB:"British", AU:"Australian", IE:"Irish", IN:"Indian", ZA:"South African" };
 function showVoices() {
-  const all = [...voices()].sort((a,b) => a.name.localeCompare(b.name));
+  // phones can list several copies of one voice: show one, the chosen or best copy
+  const rank = v => v.voiceURI === voiceName ? 2 : /premium|enhanced/i.test(v.name + v.voiceURI) ? 1 : 0;
+  const byName = new Map();
+  for (const v of [...voices()].sort((a,b) => rank(b) - rank(a))) {
+    const key = v.name.replace(/\s*\(.*/, "") + v.lang;
+    if (!byName.has(key)) byName.set(key, v);
+  }
+  const all = [...byName.values()].sort((a,b) => a.name.localeCompare(b.name));
   if (!all.length) { $("voices").textContent = voiceTries < 20 ? "Looking for voices…" : "This device isn't sharing its voices. The game will use its usual one."; return; }
   $("voices").replaceChildren(...all.map(v => {
     const btn = document.createElement("button");
